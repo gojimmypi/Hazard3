@@ -31,7 +31,7 @@ module fpga_ulx5m_gs (
 
 /*
  * Keep 25 MHz as the synthesis default so existing 25 MHz seed sweeps remain
- * unchanged. The ULX5M build scripts can select 12 MHz or 20 MHz for hardware
+ * unchanged. The ULX5M build scripts can select 12, 16 or 20 MHz for hardware
  * bring-up; those clocks are generated from the board's 25 MHz oscillator by a
  * GateMate CC_PLL and then placed on the global clock network with CC_BUFG.
  */
@@ -44,6 +44,10 @@ wire rst_n_sys;
 localparam integer SOC_CLK_MHZ = 12;
 `define ULX5M_USE_PLL
 `define ULX5M_PLL_OUT_CLK 12.0
+`elsif ULX5M_SYS_CLK_16M
+localparam integer SOC_CLK_MHZ = 16;
+`define ULX5M_USE_PLL
+`define ULX5M_PLL_OUT_CLK 16.0
 `elsif ULX5M_SYS_CLK_20M
 localparam integer SOC_CLK_MHZ = 20;
 `define ULX5M_USE_PLL
@@ -56,12 +60,24 @@ localparam integer SOC_CLK_MHZ = 25;
 wire pll_clk;
 wire pll_locked;
 
+`ifdef ULX5M_SYS_CLK_16M
+// 25 MHz reference, SPEED mode, internal feedback, 1920 MHz DCO.
+// K=5, N1=12, N2=16, M1=2, M2=15, PDIV1=2.
+// Output = 25 * 12 * 16 / (5 * 2 * 2 * 15) = 16 MHz.
+// Configuration fields follow nextpnr ff473630 pack_clocking.cc.
+CC_PLL_ADV #(
+    .PLL_CFG_A (96'h01CB01106400140F08103082),
+    .PLL_CFG_B (96'h01CB01106400140F08103082)
+) system_pll_u (
+    .USR_SEL_A_B         (1'b0),
+`else
 CC_PLL #(
     .REF_CLK    (25.0),
     .OUT_CLK    (`ULX5M_PLL_OUT_CLK),
     .LOW_JITTER (1),
     .LOCK_REQ   (1)
 ) system_pll_u (
+`endif
     .CLK_REF             (clk25),
     .USR_CLK_REF         (1'b0),
     .CLK_FEEDBACK        (1'b0),
@@ -117,8 +133,15 @@ localparam integer SOC_SRAM_DEPTH = 1 << 14; // 64 KiB resident monitor
 localparam SOC_SRAM_PRELOAD_FILE = "../soc/hazard3-boot-monitor.hex";
 localparam integer SOC_SDRAM_CACHE_DEPTH = 512; // 32 KiB, two-way unified
 localparam SOC_SDRAM_CACHE_TAG_PRELOAD = "../soc/cache_tags_zero_12f.hex";
+
+`ifdef SDRAM_UNCACHED_FFFC
 localparam [31:0] SOC_SDRAM_UNCACHED_LOW_MASK = 32'hfffc0000;
 localparam [31:0] SOC_SDRAM_UNCACHED_LOW_BASE = 32'h20000000;
+`else
+localparam [31:0] SOC_SDRAM_UNCACHED_LOW_MASK = 32'hfe000000;
+localparam [31:0] SOC_SDRAM_UNCACHED_LOW_BASE = 32'h20000000;
+`endif
+
 localparam [31:0] SOC_VIDEO_APERTURE_BASE = 32'h21c00000;
 localparam integer SOC_SDRAM_COLUMN_WIDTH = 9; // 32 MiB IS42S16160
 
