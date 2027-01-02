@@ -16,8 +16,7 @@
 `default_nettype none
 
 module ulx3s_sdram_controller #(
-    parameter CLK_MHZ = 50,
-    parameter CLK_HZ = CLK_MHZ * 1000000,
+    parameter CLK_HZ = 50000000,
     parameter ROW_WIDTH = 13,
     parameter COL_WIDTH = 10,
     parameter BANK_WIDTH = 2,

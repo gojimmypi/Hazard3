@@ -14,8 +14,7 @@ module example_soc #(
 	parameter SRAM_PRELOAD_FILE = "", // Optional resident firmware EBR image
 	parameter SRAM_HAS_WRITE_BUFFER = 1, // Zero-wait write/read forwarding
 	parameter GPIO_IN_WIDTH = 8,    // Default input width; board tops may override.
-	parameter CLK_MHZ    = 12,      // Legacy integer MHz
-    parameter CLK_HZ = CLK_MHZ * 1000000,
+	parameter CLK_HZ = 12000000,
 	parameter SDRAM_ENABLE = 0,     // Enable the external SDR SDRAM target
 	parameter LITEDRAM_ENABLE = 0,  // Use LiteDRAM DDR3 instead of SDR SDRAM
 	parameter ESP_SAO_UART_ENABLE = 0, // ESP32 UART sideband access to SAO
@@ -837,7 +836,6 @@ if (SDRAM_ENABLE) begin: sdram_enabled
         assign sdram_wen = 1'b1;
     end else begin: sdr_sdram_target
         ahb_sdram #(
-            .CLK_MHZ   (CLK_MHZ),
             .CLK_HZ    (CLK_HZ),
             .COL_WIDTH (SDRAM_COL_WIDTH)
         ) sdram_u (

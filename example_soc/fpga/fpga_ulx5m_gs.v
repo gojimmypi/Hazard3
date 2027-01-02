@@ -30,8 +30,8 @@ module fpga_ulx5m_gs (
 );
 
 /*
- * Keep 25 MHz as the synthesis default so existing 25 MHz seed sweeps remain
- * unchanged. The ULX5M build scripts can select 12, 16 or 20 MHz for hardware
+ * The Makefile defaults to 16 MHz. Explicit 25 MHz seed sweeps remain
+ * available. The ULX5M build scripts can select 12, 16 or 20 MHz for hardware
  * bring-up; those clocks are generated from the board's 25 MHz oscillator by a
  * GateMate CC_PLL and then placed on the global clock network with CC_BUFG.
  */
@@ -41,21 +41,21 @@ wire config_rst_n;
 wire rst_n_sys;
 
 `ifdef ULX5M_SYS_CLK_12P5M
-localparam integer SOC_CLK_MHZ = 12;
+localparam integer SOC_CLK_HZ = 12500000;
 `elsif ULX5M_SYS_CLK_12M
-localparam integer SOC_CLK_MHZ = 12;
+localparam integer SOC_CLK_HZ = 12000000;
 `define ULX5M_USE_PLL
 `define ULX5M_PLL_OUT_CLK 12.0
 `elsif ULX5M_SYS_CLK_16M
-localparam integer SOC_CLK_MHZ = 16;
+localparam integer SOC_CLK_HZ = 16000000;
 `define ULX5M_USE_PLL
 `define ULX5M_PLL_OUT_CLK 16.0
 `elsif ULX5M_SYS_CLK_20M
-localparam integer SOC_CLK_MHZ = 20;
+localparam integer SOC_CLK_HZ = 20000000;
 `define ULX5M_USE_PLL
 `define ULX5M_PLL_OUT_CLK 20.0
 `else
-localparam integer SOC_CLK_MHZ = 25;
+localparam integer SOC_CLK_HZ = 25000000;
 `endif
 
 `ifdef ULX5M_USE_PLL
@@ -127,7 +127,8 @@ reset_sync reset_sync_u (
 
 /* ULX5M LEDs are active-low. */
 wire [7:0] gpio_out;
-// Diagnostic LEDs are driven below from the independent reference domain.
+// Diagnostic LEDs override GPIO only when explicitly enabled.
+wire diagnostic_cpu_rst_n;
 
 /*
  * Native SDR SDRAM runtime IDs are shared with ULX3S because this target uses
@@ -193,9 +194,9 @@ wire [31:0] memory_status = {
     video_sdram_init_done  // bit 0: initialization complete
 };
 
+`ifdef ULX5M_RESET_RECORDER
 // Flight recorder: configuration-initialized, deliberately not CPU-reset.
 // Reference-domain sampling catches sustained reset/lock events even if clk_sys stops.
-wire diagnostic_cpu_rst_n;
 (* async_reg = "true" *) reg [3:0] diag_meta = 0, diag_sync = 0;
 reg diag_armed = 0;
 reg [3:0] diag_sticky = 0;
@@ -263,6 +264,10 @@ always @(posedge clk_sys) begin
     end
 end
 
+`else
+assign led_n = ~gpio_out;
+`endif
+
 always @(*) begin
     case (video_apb_paddr[5:2])
     4'h0: video_apb_prdata = video_status;
@@ -270,12 +275,14 @@ always @(*) begin
     4'h8: video_apb_prdata = memory_status;
     4'h9: video_apb_prdata = MEMORY_CORE_BUILD_ID;
     4'ha: video_apb_prdata = MEMORY_ADAPTER_BUILD_ID;
+`ifdef ULX5M_RESET_RECORDER
     4'hb: video_apb_prdata = diag_boots;
     4'hc: video_apb_prdata = diag_cause;
     4'hd: video_apb_prdata = diag_epc;
     4'he: video_apb_prdata = diag_tval;
     4'hf: video_apb_prdata = diag_faults;
     4'h6: video_apb_prdata = {16'hd1a6, cpu_count_read, pll_count_read, diag_read};
+`endif
     default: video_apb_prdata = 32'd0;
     endcase
 end
@@ -328,10 +335,7 @@ example_soc #(
     .SRAM_DEPTH                  (SOC_SRAM_DEPTH),
     .SRAM_PRELOAD_FILE           (SOC_SRAM_PRELOAD_FILE),
     .SRAM_HAS_WRITE_BUFFER       (1),
-    .CLK_MHZ                     (SOC_CLK_MHZ),
-`ifdef ULX5M_SYS_CLK_12P5M
-    .CLK_HZ                      (12500000),
-`endif
+    .CLK_HZ                      (SOC_CLK_HZ),
     .SDRAM_ENABLE                (1),
     .LITEDRAM_ENABLE             (0),
     .ESP_SAO_UART_ENABLE         (0),

@@ -412,7 +412,7 @@ example_soc #(
 	.SRAM_PRELOAD_FILE           (SOC_SRAM_PRELOAD_FILE),
 	.SRAM_HAS_WRITE_BUFFER       (1),
 	.GPIO_IN_WIDTH               (10),
-	.CLK_MHZ                     (SOC_CLK_MHZ),
+	.CLK_HZ                     (SOC_CLK_MHZ * 1000000),
 	.SDRAM_ENABLE                (1),
 	.LITEDRAM_ENABLE             (0),
 	.ESP_SAO_UART_ENABLE         (1),

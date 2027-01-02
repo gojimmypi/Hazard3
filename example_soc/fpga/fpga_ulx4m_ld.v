@@ -226,7 +226,7 @@ example_soc #(
     .DTM_TYPE           ("ECP5"),
     .SRAM_DEPTH         (1 << 15),
     .SRAM_PRELOAD_FILE  ("../soc/hazard3-boot-monitor.hex"),
-    .CLK_MHZ            (SYS_CLK_MHZ),
+    .CLK_HZ            (SYS_CLK_MHZ * 1000000),
     .SDRAM_ENABLE       (1),
     .LITEDRAM_ENABLE     (1),
     .SD_SPI_ENABLE       (1),

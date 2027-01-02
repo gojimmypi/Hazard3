@@ -14,7 +14,13 @@ YOSYS ?= yosys
 NEXTPNR ?= nextpnr-himbaechel
 GMPACK ?= gmpack
 
-ULX5M_SYS_CLK_MHZ ?= 25
+ULX5M_SYS_CLK_MHZ ?= 16
+ULX5M_RESET_RECORDER ?= 0
+ifeq ($(ULX5M_RESET_RECORDER),1)
+DEFINES += ULX5M_RESET_RECORDER
+else ifneq ($(ULX5M_RESET_RECORDER),0)
+$(error ULX5M_RESET_RECORDER must be 0 or 1)
+endif
 
 DEFINES += FPGA FPGA_GATEMATE HAS_REGISTERED_READ_HITS HAZARD3_SDRAM_32MB
 ifeq ($(ULX5M_SYS_CLK_MHZ),12.5)
@@ -54,7 +60,12 @@ bit: $(BIT)
 $(BUILD_DIR):
 	mkdir -p $@
 
-$(JSON): $(SRCS) ../soc/cache_tags_zero_12f.hex ../soc/hazard3-boot-monitor.hex | $(BUILD_DIR)
+PROFILE_STAMP := $(BUILD_DIR)/profile-$(ULX5M_SYS_CLK_MHZ)-recorder-$(ULX5M_RESET_RECORDER)
+$(PROFILE_STAMP): | $(BUILD_DIR)
+	rm -f $(BUILD_DIR)/profile-*
+	touch $@
+
+$(JSON): $(PROFILE_STAMP) $(SRCS) ../soc/cache_tags_zero_12f.hex ../soc/hazard3-boot-monitor.hex | $(BUILD_DIR)
 	@echo ">>> GateMate synthesis"
 	$(YOSYS) -p "$(SYNTH_CMD)" > $(SYNTH_LOG)
 	tail -n 40 $(SYNTH_LOG)

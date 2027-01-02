@@ -157,7 +157,7 @@ ddr_out sdram_clock_u (
 example_soc #(
 	.DTM_TYPE           ("ECP5"),
 	.SRAM_DEPTH         (1 << 15),
-	.CLK_MHZ            (50),
+	.CLK_HZ            (50000000),
 	.SDRAM_ENABLE       (1),
 	.SDRAM_COL_WIDTH    (9),
 	.SDRAM_DIAGNOSTIC_ALIAS_MASK (32'hfe000000),
