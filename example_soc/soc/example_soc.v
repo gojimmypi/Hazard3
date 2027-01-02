@@ -14,7 +14,8 @@ module example_soc #(
 	parameter SRAM_PRELOAD_FILE = "", // Optional resident firmware EBR image
 	parameter SRAM_HAS_WRITE_BUFFER = 1, // Zero-wait write/read forwarding
 	parameter GPIO_IN_WIDTH = 8,    // Default input width; board tops may override.
-	parameter CLK_MHZ    = 12,      // For timer timebase
+	parameter CLK_MHZ    = 12,      // Legacy integer MHz
+    parameter CLK_HZ = CLK_MHZ * 1000000,
 	parameter SDRAM_ENABLE = 0,     // Enable the external SDR SDRAM target
 	parameter LITEDRAM_ENABLE = 0,  // Use LiteDRAM DDR3 instead of SDR SDRAM
 	parameter ESP_SAO_UART_ENABLE = 0, // ESP32 UART sideband access to SAO
@@ -35,6 +36,7 @@ module example_soc #(
 	// System clock + reset
 	input wire               clk,
 	input wire               rst_n,
+	output wire              diagnostic_cpu_rst_n,
 
 	// JTAG port to RISC-V JTAG-DTM
 	input  wire              tck,
@@ -317,6 +319,7 @@ hazard3_dm #(
 
 wire assert_cpu_reset = !rst_n || sys_reset_req || hart_reset_req[0];
 wire rst_n_cpu;
+assign diagnostic_cpu_rst_n = rst_n_cpu;
 
 reset_sync cpu_reset_sync (
 	.clk       (clk),
@@ -835,6 +838,7 @@ if (SDRAM_ENABLE) begin: sdram_enabled
     end else begin: sdr_sdram_target
         ahb_sdram #(
             .CLK_MHZ   (CLK_MHZ),
+            .CLK_HZ    (CLK_HZ),
             .COL_WIDTH (SDRAM_COL_WIDTH)
         ) sdram_u (
             .clk               (clk),
@@ -977,9 +981,9 @@ apb_gpio #(
 );
 
 sao_shared_controller #(
-    .CLK_DIV_RESET  (CLK_MHZ * 5), // 100 kHz at 50 MHz
-    .TIMEOUT_RESET  (CLK_MHZ * 10000), // 10 ms
-    .CLK_HZ         (CLK_MHZ * 1000000),
+    .CLK_DIV_RESET  ((CLK_HZ + 199999) / 200000), // 100 kHz at 50 MHz
+    .TIMEOUT_RESET  (CLK_HZ / 100), // 10 ms
+    .CLK_HZ         (CLK_HZ),
     .ESP_UART_BAUD  (115200),
     .ESP_UART_ENABLE(ESP_SAO_UART_ENABLE)
 ) sao_u (
@@ -1043,18 +1047,23 @@ endgenerate
 
 // Microsecond timebase for timer
 
-reg [$clog2(CLK_MHZ)-1:0] timer_tick_ctr;
+localparam integer TICK_CYCLES = CLK_HZ / 1000000;
+localparam integer TICK_HALF = (CLK_HZ % 1000000) == 500000;
+reg [$clog2(TICK_CYCLES+TICK_HALF)-1:0] timer_tick_ctr;
+reg timer_half_phase;
 reg                       timer_tick;
 
 always @ (posedge clk or negedge rst_n) begin
 	if (!rst_n) begin
-		timer_tick_ctr <= {$clog2(CLK_MHZ){1'b0}};
+		timer_tick_ctr <= 0;
+        timer_half_phase <= 0;
 		timer_tick <= 1'b0;
 	end else begin
 		if (|timer_tick_ctr) begin
 			timer_tick_ctr <= timer_tick_ctr - 1'b1;
 		end else begin
-			timer_tick_ctr <= CLK_MHZ - 1;
+			timer_tick_ctr <= TICK_CYCLES - 1 + (TICK_HALF && timer_half_phase);
+            if (TICK_HALF) timer_half_phase <= ~timer_half_phase;
 		end
 		timer_tick <= ~|timer_tick_ctr;
 	end

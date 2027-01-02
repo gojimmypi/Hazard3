@@ -17,7 +17,10 @@ GMPACK ?= gmpack
 ULX5M_SYS_CLK_MHZ ?= 25
 
 DEFINES += FPGA FPGA_GATEMATE HAS_REGISTERED_READ_HITS HAZARD3_SDRAM_32MB
-ifeq ($(ULX5M_SYS_CLK_MHZ),12)
+ifeq ($(ULX5M_SYS_CLK_MHZ),12.5)
+DEFINES += ULX5M_SYS_CLK_12P5M
+SDC := fpga_ulx5m_gs_div2.sdc
+else ifeq ($(ULX5M_SYS_CLK_MHZ),12)
 DEFINES += ULX5M_SYS_CLK_12M
 else ifeq ($(ULX5M_SYS_CLK_MHZ),16)
 DEFINES += ULX5M_SYS_CLK_16M
@@ -25,7 +28,7 @@ else ifeq ($(ULX5M_SYS_CLK_MHZ),20)
 DEFINES += ULX5M_SYS_CLK_20M
 else ifeq ($(ULX5M_SYS_CLK_MHZ),25)
 else
-$(error ULX5M_SYS_CLK_MHZ must be 12, 16, 20 or 25)
+$(error ULX5M_SYS_CLK_MHZ must be 12, 12.5, 16, 20 or 25)
 endif
 
 PNR_OPT ?= --placer-heap-beta=0.6

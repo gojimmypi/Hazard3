@@ -17,6 +17,7 @@
 
 module ulx3s_sdram_controller #(
     parameter CLK_MHZ = 50,
+    parameter CLK_HZ = CLK_MHZ * 1000000,
     parameter ROW_WIDTH = 13,
     parameter COL_WIDTH = 10,
     parameter BANK_WIDTH = 2,
@@ -49,8 +50,8 @@ module ulx3s_sdram_controller #(
 
 localparam HADDR_WIDTH = BANK_WIDTH + ROW_WIDTH + COL_WIDTH;
 localparam BANK_COUNT = 1 << BANK_WIDTH;
-localparam integer STARTUP_CYCLES = CLK_MHZ * STARTUP_US;
-localparam integer REFRESH_CYCLES = CLK_MHZ * REFRESH_INTERVAL_US;
+localparam integer STARTUP_CYCLES = ((CLK_HZ / 1000) * STARTUP_US + 999) / 1000;
+localparam integer REFRESH_CYCLES = ((CLK_HZ / 1000) * REFRESH_INTERVAL_US) / 1000;
 
 localparam [5:0]
     ST_INIT_WAIT          = 6'd0,

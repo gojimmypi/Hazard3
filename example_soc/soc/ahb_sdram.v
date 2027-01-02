@@ -14,6 +14,7 @@ module ahb_sdram #(
     parameter W_ADDR = 32,
     parameter W_DATA = 32,
     parameter CLK_MHZ = 50,
+    parameter CLK_HZ = CLK_MHZ * 1000000,
     parameter ROW_WIDTH = 13,
     parameter COL_WIDTH = 10,
     parameter BANK_WIDTH = 2
@@ -119,6 +120,7 @@ assign ahbls_hrdata = read_data;
 
 ulx3s_sdram_controller #(
     .CLK_MHZ    (CLK_MHZ),
+    .CLK_HZ     (CLK_HZ),
     .ROW_WIDTH  (ROW_WIDTH),
     .COL_WIDTH  (COL_WIDTH),
     .BANK_WIDTH (BANK_WIDTH)

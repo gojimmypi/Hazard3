@@ -40,7 +40,9 @@ wire clock_ready;
 wire config_rst_n;
 wire rst_n_sys;
 
-`ifdef ULX5M_SYS_CLK_12M
+`ifdef ULX5M_SYS_CLK_12P5M
+localparam integer SOC_CLK_MHZ = 12;
+`elsif ULX5M_SYS_CLK_12M
 localparam integer SOC_CLK_MHZ = 12;
 `define ULX5M_USE_PLL
 `define ULX5M_PLL_OUT_CLK 12.0
@@ -97,6 +99,12 @@ CC_BUFG system_clock_buf_u (
 );
 
 assign clock_ready = pll_locked;
+`elsif ULX5M_SYS_CLK_12P5M
+// Configuration-initialized divide-by-two; no PLL or lock dependency.
+reg divided_clk = 1'b0;
+always @(posedge clk25) divided_clk <= ~divided_clk;
+CC_BUFG system_clock_buf_u (.I(divided_clk), .O(clk_sys));
+assign clock_ready = 1'b1;
 `else
 assign clk_sys = clk25;
 assign clock_ready = 1'b1;
@@ -119,7 +127,7 @@ reset_sync reset_sync_u (
 
 /* ULX5M LEDs are active-low. */
 wire [7:0] gpio_out;
-assign led_n = ~gpio_out;
+// Diagnostic LEDs are driven below from the independent reference domain.
 
 /*
  * Native SDR SDRAM runtime IDs are shared with ULX3S because this target uses
@@ -173,13 +181,87 @@ wire [31:0] video_status = {
 
 wire [31:0] memory_status = {
     16'h5344,              // native SDR SDRAM marker, ASCII "SD"
+`ifdef ULX5M_SYS_CLK_12P5M
+    10'd0, 1'b1, // bit 5: PLL absent
+`else
     11'd0,
+`endif
     video_sdram_init_done, // bit 4: ready
     rst_n_sys,             // bit 3: user clock/reset ready
     clock_ready,            // bit 2: system clock ready
     1'b0,                  // bit 1: initialization error
     video_sdram_init_done  // bit 0: initialization complete
 };
+
+// Flight recorder: configuration-initialized, deliberately not CPU-reset.
+// Reference-domain sampling catches sustained reset/lock events even if clk_sys stops.
+wire diagnostic_cpu_rst_n;
+(* async_reg = "true" *) reg [3:0] diag_meta = 0, diag_sync = 0;
+reg diag_armed = 0;
+reg [3:0] diag_sticky = 0;
+wire [3:0] diag_bad = ~diag_sync;
+// Saturating event counts; Gray-coded crossings preserve single-bit transitions.
+reg [3:0] diag_prev_bad = 0;
+reg [5:0] pll_events = 0, cpu_events = 0;
+reg [5:0] pll_gray = 0, cpu_gray = 0;
+wire [5:0] pll_next = pll_events + 6'd1;
+wire [5:0] cpu_next = cpu_events + 6'd1;
+// Active-low LEDs: bits 7 and 6 indicate sticky PLL and CPU reset events.
+assign led_n = {~diag_sticky[0], ~diag_sticky[3], ~gpio_out[5:0]};
+always @(posedge clk25) begin
+    diag_prev_bad <= diag_bad;
+    if (diag_armed && diag_bad[0] && !diag_prev_bad[0] && pll_events != 6'd63) begin
+        pll_events <= pll_next;
+        pll_gray <= pll_next ^ (pll_next >> 1);
+    end
+    if (diag_armed && diag_bad[3] && !diag_prev_bad[3] && cpu_events != 6'd63) begin
+        cpu_events <= cpu_next;
+        cpu_gray <= cpu_next ^ (cpu_next >> 1);
+    end
+end
+(* async_reg = "true" *) reg [5:0] pll_gmeta = 0, pll_gsync = 0;
+(* async_reg = "true" *) reg [5:0] cpu_gmeta = 0, cpu_gsync = 0;
+always @(posedge clk_sys) begin
+    pll_gmeta <= pll_gray;
+    pll_gsync <= pll_gmeta;
+    cpu_gmeta <= cpu_gray;
+    cpu_gsync <= cpu_gmeta;
+end
+function [5:0] diag_gray_decode;
+    input [5:0] g;
+    integer i;
+    begin
+        diag_gray_decode[5] = g[5];
+        for (i = 4; i >= 0; i = i - 1)
+            diag_gray_decode[i] = diag_gray_decode[i+1] ^ g[i];
+    end
+endfunction
+wire [5:0] pll_count_read = diag_gray_decode(pll_gsync);
+wire [5:0] cpu_count_read = diag_gray_decode(cpu_gsync);
+always @(posedge clk25) begin
+    diag_meta <= {diagnostic_cpu_rst_n, config_rst_n, btn0_n, clock_ready};
+    diag_sync <= diag_meta;
+    if (&diag_sync) diag_armed <= 1'b1;
+    if (diag_armed) diag_sticky <= diag_sticky | diag_bad;
+end
+(* async_reg = "true" *) reg [3:0] diag_read_meta = 0, diag_read = 0;
+reg [31:0] diag_boots = 0, diag_cause = 0, diag_epc = 0, diag_tval = 0;
+reg [31:0] diag_faults = 0;
+always @(posedge clk_sys) begin
+    diag_read_meta <= diag_sticky;
+    diag_read <= diag_read_meta;
+    if (rst_n_sys && diagnostic_cpu_rst_n && video_apb_psel &&
+        video_apb_penable && video_apb_pwrite) begin
+        case (video_apb_paddr[5:2])
+        4'hb: diag_boots <= diag_boots + 1'b1;
+        4'hc: diag_cause <= video_apb_pwdata;
+        4'hd: diag_epc <= video_apb_pwdata;
+        4'he: diag_tval <= video_apb_pwdata;
+        4'hf: diag_faults <= diag_faults + 1'b1;
+        default: ;
+        endcase
+    end
+end
 
 always @(*) begin
     case (video_apb_paddr[5:2])
@@ -188,6 +270,12 @@ always @(*) begin
     4'h8: video_apb_prdata = memory_status;
     4'h9: video_apb_prdata = MEMORY_CORE_BUILD_ID;
     4'ha: video_apb_prdata = MEMORY_ADAPTER_BUILD_ID;
+    4'hb: video_apb_prdata = diag_boots;
+    4'hc: video_apb_prdata = diag_cause;
+    4'hd: video_apb_prdata = diag_epc;
+    4'he: video_apb_prdata = diag_tval;
+    4'hf: video_apb_prdata = diag_faults;
+    4'h6: video_apb_prdata = {16'hd1a6, cpu_count_read, pll_count_read, diag_read};
     default: video_apb_prdata = 32'd0;
     endcase
 end
@@ -241,6 +329,9 @@ example_soc #(
     .SRAM_PRELOAD_FILE           (SOC_SRAM_PRELOAD_FILE),
     .SRAM_HAS_WRITE_BUFFER       (1),
     .CLK_MHZ                     (SOC_CLK_MHZ),
+`ifdef ULX5M_SYS_CLK_12P5M
+    .CLK_HZ                      (12500000),
+`endif
     .SDRAM_ENABLE                (1),
     .LITEDRAM_ENABLE             (0),
     .ESP_SAO_UART_ENABLE         (0),
@@ -276,6 +367,7 @@ example_soc #(
 ) soc_u (
     .clk                         (clk_sys),
     .rst_n                       (rst_n_sys),
+    .diagnostic_cpu_rst_n         (diagnostic_cpu_rst_n),
 
     /* Keep the standard DTM in reset until GateMate CPU JTAG is added. */
     .tck                         (1'b0),
